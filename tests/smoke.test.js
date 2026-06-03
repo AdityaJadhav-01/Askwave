@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 const { createServer, _internal, sortedQuestions, pdfReport } = require("../server");
 
 function listen(server) {
@@ -78,4 +81,44 @@ test("PDF export returns a PDF buffer", async () => {
     questions: []
   });
   assert.equal(buffer.subarray(0, 5).toString(), "%PDF-");
+});
+
+test("protected audience routes render a password gate instead of a blank page", async () => {
+  const appElement = { innerHTML: "" };
+  const listeners = {};
+  const sandbox = {
+    console,
+    location: { pathname: "/join/ABC123", search: "", origin: "http://localhost:3000" },
+    sessionStorage: { getItem: () => "", setItem: () => {} },
+    localStorage: {
+      getItem: () => "",
+      setItem: () => {}
+    },
+    crypto: { randomUUID: () => "client-token" },
+    document: {
+      documentElement: { style: { setProperty: () => {} } },
+      body: { append: () => {} },
+      querySelector: (selector) => (selector === "#app" ? appElement : null),
+      addEventListener: (event, handler) => {
+        listeners[event] = handler;
+      }
+    },
+    fetch: async () => ({
+      ok: false,
+      headers: { get: () => "application/json" },
+      json: async () => ({ error: "Password required" })
+    }),
+    EventSource: function EventSource() {},
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout
+  };
+
+  const source = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
+  vm.runInNewContext(source, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.match(appElement.innerHTML, /Session password/);
+  assert.match(appElement.innerHTML, /name="password"/);
 });

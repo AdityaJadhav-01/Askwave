@@ -7,7 +7,8 @@ const state = {
   eventSource: null,
   lastVotes: new Map(),
   submitting: false,
-  fromEvent: false
+  fromEvent: false,
+  lastError: null
 };
 
 const app = document.querySelector("#app");
@@ -120,7 +121,9 @@ async function renderAudience(code) {
   } else {
     await loadSession(code, { password });
   }
-  if (!state.session) return;
+  if (!state.session) {
+    return renderAccessGate(code, "audience");
+  }
   connectEvents(code, { password });
   const s = state.session;
   app.innerHTML = shell(`
@@ -247,7 +250,9 @@ async function renderProjector(code) {
   } else {
     await loadSession(code, { password: state.password });
   }
-  if (!state.session) return;
+  if (!state.session) {
+    return renderAccessGate(code, "projector");
+  }
   connectEvents(code, { password: state.password });
   const s = state.session;
   const top = s.questions.slice(0, 8);
@@ -352,11 +357,26 @@ function passwordModal(code, role) {
   `;
 }
 
+function renderAccessGate(code, role) {
+  const needsPassword = state.lastError === "Password required";
+  const content = needsPassword
+    ? passwordModal(code, role)
+    : `
+      <section class="panel modal">
+        <h1 class="section-title">Session unavailable</h1>
+        <p class="muted">${escapeHtml(state.lastError || "Could not load this session.")}</p>
+        <a class="button" href="/">Go home</a>
+      </section>
+    `;
+  app.innerHTML = shell(content);
+}
+
 async function loadSession(code, auth = {}) {
   const qs = new URLSearchParams();
   if (auth.password) qs.set("password", auth.password);
   if (auth.key) qs.set("key", auth.key);
   const result = await api(`/api/session/${code}${qs.toString() ? `?${qs}` : ""}`, { quiet: true });
+  state.lastError = result?.error || null;
   state.session = result && !result.error ? result : null;
   if (result?.error && result.error !== "Password required") toast(result.error, true);
 }
