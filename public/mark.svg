@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AskWave mark">
+  <rect width="64" height="64" rx="14" fill="#116A7B"/>
+  <path d="M16 20h32v21H30l-9 8v-8h-5z" fill="#fff"/>
+  <circle cx="27" cy="30" r="3" fill="#C2DEDC"/>
+  <circle cx="37" cy="30" r="3" fill="#C2DEDC"/>
+</svg>

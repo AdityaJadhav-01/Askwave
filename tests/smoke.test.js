@@ -1,0 +1,81 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createServer, _internal, sortedQuestions, pdfReport } = require("../server");
+
+function listen(server) {
+  return new Promise((resolve) => {
+    server.listen(0, () => resolve(server.address().port));
+  });
+}
+
+async function json(url, options = {}) {
+  const response = await fetch(url, {
+    method: options.method || "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined
+  });
+  const payload = await response.json();
+  return { response, payload };
+}
+
+test("password hashing and blocked word checks work", () => {
+  const record = _internal.hashSecret("secret");
+  assert.equal(_internal.verifySecret("secret", record), true);
+  assert.equal(_internal.verifySecret("wrong", record), false);
+  assert.equal(_internal.blockedByWords("Please remove spam here", ["spam"]), "spam");
+});
+
+test("questions sort by pin, answer state, votes, and recency", () => {
+  const questions = [
+    { id: "old", text: "old", votes: 9, status: "visible", pinned: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "", category: "General", anonymous: true, authorName: null, reactions: {}, answerText: "" },
+    { id: "pin", text: "pin", votes: 1, status: "visible", pinned: true, createdAt: "2026-01-01T00:00:02.000Z", updatedAt: "", category: "General", anonymous: true, authorName: null, reactions: {}, answerText: "" },
+    { id: "done", text: "done", votes: 20, status: "answered", pinned: false, createdAt: "2026-01-01T00:00:03.000Z", updatedAt: "", category: "General", anonymous: true, authorName: null, reactions: {}, answerText: "" }
+  ];
+  assert.deepEqual(sortedQuestions(questions, false).map((q) => q.id), ["pin", "old", "done"]);
+});
+
+test("API creates a session and keeps anonymous author private", async () => {
+  const server = await createServer();
+  const port = await listen(server);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const created = await json(`${base}/api/sessions`, {
+      method: "POST",
+      body: { title: "Test Event", requireApproval: false, slowModeSeconds: 0 }
+    });
+    assert.equal(created.response.status, 201);
+    const code = created.payload.session.code;
+
+    const submitted = await json(`${base}/api/session/${code}/questions`, {
+      method: "POST",
+      body: {
+        text: "What is the product roadmap?",
+        anonymous: true,
+        category: "General",
+        clientToken: "tester"
+      }
+    });
+    assert.equal(submitted.response.status, 201);
+    assert.equal(submitted.payload.question.authorName, "Anonymous");
+
+    const audience = await json(`${base}/api/session/${code}`);
+    assert.equal(audience.payload.questions[0].authorName, "Anonymous");
+    assert.equal("clientToken" in audience.payload.questions[0], false);
+  } finally {
+    server.close();
+  }
+});
+
+test("PDF export returns a PDF buffer", async () => {
+  const buffer = pdfReport({
+    title: "Report",
+    code: "ABC123",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    questions: []
+  });
+  assert.equal(buffer.subarray(0, 5).toString(), "%PDF-");
+});
