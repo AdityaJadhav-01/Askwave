@@ -122,3 +122,35 @@ test("protected audience routes render a password gate instead of a blank page",
   assert.match(appElement.innerHTML, /Session password/);
   assert.match(appElement.innerHTML, /name="password"/);
 });
+
+test("mobile LAN browsers without crypto.randomUUID still render the app", async () => {
+  const appElement = { innerHTML: "" };
+  const sandbox = {
+    console,
+    location: { pathname: "/", search: "", origin: "http://192.168.1.10:3000" },
+    sessionStorage: { getItem: () => "", setItem: () => {} },
+    localStorage: { getItem: () => "", setItem: () => {} },
+    crypto: {},
+    document: {
+      documentElement: { style: { setProperty: () => {} } },
+      body: { append: () => {} },
+      querySelector: (selector) => (selector === "#app" ? appElement : null),
+      addEventListener: () => {}
+    },
+    fetch: async () => {
+      throw new Error("not used on home route");
+    },
+    EventSource: function EventSource() {},
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    Math
+  };
+
+  const source = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
+  vm.runInNewContext(source, sandbox);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.match(appElement.innerHTML, /Create Q&A session/);
+});

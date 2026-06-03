@@ -549,8 +549,18 @@ a {
     height: auto;
     min-height: 64px;
     align-items: flex-start;
+    flex-direction: column;
     padding: 12px 14px;
     gap: 10px;
+  }
+
+  .nav-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .nav-actions .button {
+    flex: 1 1 auto;
   }
 
   .brand small {
@@ -564,6 +574,23 @@ a {
 
   .split {
     grid-template-columns: 1fr;
+  }
+
+  .audience-grid > aside {
+    order: -1;
+  }
+
+  .audience-grid .panel {
+    padding: 16px;
+  }
+
+  .form-grid .button {
+    width: 100%;
+  }
+
+  .toolbar {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .question-card,
@@ -584,5 +611,15 @@ a {
   .intro-band {
     min-height: 300px;
     padding: 24px;
+  }
+
+  .code-box strong {
+    font-size: 28px;
+    letter-spacing: 4px;
+  }
+
+  .projector-title {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

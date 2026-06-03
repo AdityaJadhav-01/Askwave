@@ -2,6 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const os = require("node:os");
 const { URL } = require("node:url");
 
 const PORT = Number(process.env.PORT || 3000);
@@ -641,10 +642,20 @@ async function createServer() {
 
 if (require.main === module) {
   createServer().then((server) => {
-    server.listen(PORT, () => {
+    server.listen(PORT, "0.0.0.0", () => {
       console.log(`AskWave running at http://localhost:${PORT}`);
+      for (const address of lanAddresses()) {
+        console.log(`Mobile/LAN URL: http://${address}:${PORT}`);
+      }
     });
   });
+}
+
+function lanAddresses() {
+  return Object.values(os.networkInterfaces())
+    .flat()
+    .filter((item) => item && item.family === "IPv4" && !item.internal)
+    .map((item) => item.address);
 }
 
 module.exports = {

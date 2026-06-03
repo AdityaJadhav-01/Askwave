@@ -30,6 +30,26 @@ Open:
 
 No package install is required because the implementation uses Node.js built-in modules.
 
+## Open on Mobile During Development
+
+Do not open `localhost:3000` on your phone. On a phone, `localhost` means the phone itself, not your laptop/PC.
+
+1. Start the server in VS Code:
+
+   ```bash
+   npm start
+   ```
+
+2. Look at the terminal output. It prints a line like:
+
+   ```text
+   Mobile/LAN URL: http://192.168.1.10:3000
+   ```
+
+3. Make sure your phone and computer are on the same Wi-Fi.
+4. Open that `Mobile/LAN URL` on your phone.
+5. If it does not load, allow Node.js through Windows Firewall and restart `npm start`.
+
 ## Test
 
 ```bash

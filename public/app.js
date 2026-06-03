@@ -1,9 +1,41 @@
+function readStorage(storage, key) {
+  try {
+    return storage?.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStorage(storage, key, value) {
+  try {
+    storage?.setItem(key, value);
+  } catch {
+    // Storage can be blocked on some mobile/private browser modes.
+  }
+}
+
+function createClientToken() {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
+    try {
+      return globalThis.crypto.randomUUID();
+    } catch {
+      // Non-secure LAN origins can expose crypto but block randomUUID.
+    }
+  }
+  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return `client_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  }
+  return `client_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+}
+
 const state = {
   path: location.pathname,
   params: new URLSearchParams(location.search),
   session: null,
   presenterKey: null,
-  password: sessionStorage.getItem("askwave_password") || "",
+  password: readStorage(globalThis.sessionStorage, "askwave_password"),
   eventSource: null,
   lastVotes: new Map(),
   submitting: false,
@@ -12,8 +44,8 @@ const state = {
 };
 
 const app = document.querySelector("#app");
-const clientToken = localStorage.getItem("askwave_client") || crypto.randomUUID();
-localStorage.setItem("askwave_client", clientToken);
+const clientToken = readStorage(globalThis.localStorage, "askwave_client") || createClientToken();
+writeStorage(globalThis.localStorage, "askwave_client", clientToken);
 
 function route() {
   const [view, code] = state.path.split("/").filter(Boolean);
@@ -128,7 +160,7 @@ async function renderAudience(code) {
   const s = state.session;
   app.innerHTML = shell(`
     ${s.hasPassword && !password ? passwordModal(code, "audience") : ""}
-    <div class="dashboard-grid">
+    <div class="dashboard-grid audience-grid">
       <section>
         <div class="toolbar">
           <div>
@@ -174,8 +206,8 @@ async function renderAudience(code) {
 }
 
 async function renderPresenter(code) {
-  state.presenterKey = state.params.get("key") || localStorage.getItem(`askwave_presenter_${code}`) || "";
-  if (state.presenterKey) localStorage.setItem(`askwave_presenter_${code}`, state.presenterKey);
+  state.presenterKey = state.params.get("key") || readStorage(globalThis.localStorage, `askwave_presenter_${code}`) || "";
+  if (state.presenterKey) writeStorage(globalThis.localStorage, `askwave_presenter_${code}`, state.presenterKey);
   if (state.fromEvent && state.session?.code === code) {
     state.fromEvent = false;
   } else {
@@ -392,7 +424,7 @@ function connectEvents(code, auth = {}) {
   state.eventSource.addEventListener("snapshot", (event) => {
     state.session = JSON.parse(event.data);
     state.fromEvent = true;
-    route();
+    Promise.resolve(route()).catch(renderAppError);
     setTimeout(() => document.querySelectorAll(".vote-count.bump").forEach((el) => el.classList.remove("bump")), 240);
   });
   state.eventSource.onerror = () => {};
@@ -440,7 +472,7 @@ document.addEventListener("submit", async (event) => {
     };
     const result = await api("/api/sessions", { method: "POST", body: payload });
     if (result.presenterKey) {
-      localStorage.setItem(`askwave_presenter_${result.session.code}`, result.presenterKey);
+      writeStorage(globalThis.localStorage, `askwave_presenter_${result.session.code}`, result.presenterKey);
       app.innerHTML = shell(`
         <section class="panel">
           <h1 class="section-title">Session created</h1>
@@ -460,13 +492,13 @@ document.addEventListener("submit", async (event) => {
 
   if (action === "session-password") {
     state.password = data.password;
-    sessionStorage.setItem("askwave_password", state.password);
+    writeStorage(globalThis.sessionStorage, "askwave_password", state.password);
     await route();
   }
 
   if (action === "presenter-key") {
     const code = state.path.split("/").filter(Boolean)[1].toUpperCase();
-    localStorage.setItem(`askwave_presenter_${code}`, data.key);
+    writeStorage(globalThis.localStorage, `askwave_presenter_${code}`, data.key);
     location.href = `/presenter/${code}?key=${encodeURIComponent(data.key)}`;
   }
 
@@ -581,4 +613,15 @@ function escapeAttr(value) {
   return escapeHtml(value).replace(/`/g, "&#096;");
 }
 
-route();
+function renderAppError(error) {
+  console.error(error);
+  app.innerHTML = shell(`
+    <section class="panel modal">
+      <h1 class="section-title">Could not open AskWave</h1>
+      <p class="muted">Refresh the page. If you are opening this on a phone, use your computer's network IP address instead of localhost.</p>
+      <a class="button" href="/">Go home</a>
+    </section>
+  `);
+}
+
+Promise.resolve(route()).catch(renderAppError);
