@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # AskWave - Real-Time Q&A Platform
 
 AskWave is a Slido-style live Q&A platform for conferences, all-hands meetings, classrooms, and webinars. Audience members join with a short code, submit questions, upvote popular topics, and react in real time. Presenters moderate, answer, pin, hide, approve, analyze, and export the session.
@@ -69,3 +70,7 @@ The app is built as a production-shaped Node.js platform with no third-party dep
 - `public/styles.css` - responsive UI and projector styling.
 - `ARCHITECTURE.md` - architecture and moderation flow.
 - `AI_DECLARATION.md` and `prompts/` - required AI-use disclosure materials.
+=======
+# Askwave
+AskWave is a Slido-style live Q&amp;A platform for conferences, all-hands meetings, classrooms, and webinars. Audience members join with a short code, submit questions, upvote popular topics, and react in real time. Presenters moderate, answer, pin, hide, approve, analyze, and export the session.
+>>>>>>> 5f79c66642216d1613157c820bfb998d87fee6da
