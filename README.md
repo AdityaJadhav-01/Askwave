@@ -43,7 +43,7 @@ Do not open `localhost:3000` on your phone. On a phone, `localhost` means the ph
 2. Look at the terminal output. It prints a line like:
 
    ```text
-   Mobile/LAN URL: http://192.168.1.10:3000
+   Mobile/LAN URL: http://{address}:3000
    ```
 
 3. Make sure your phone and computer are on the same Wi-Fi.
@@ -60,7 +60,7 @@ npm test
 
 The app is built as a production-shaped Node.js platform with no third-party dependencies so it can run reliably in restricted evaluation environments. `ARCHITECTURE.md` explains the real-time flow, scale path for 1,000+ users, moderation pipeline, anonymity guarantees, persistence, and deployment approach.
 
-For a live deployment, host this repository on Render, Railway, Fly.io, or a Node-capable VPS. Set `PORT` if the platform injects one.
+
 
 ## Important Paths
 

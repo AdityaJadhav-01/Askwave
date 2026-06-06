@@ -1,6 +1,6 @@
 # AI Declaration
 
-AI assistance was used to help design and implement this candidate project.
+AI assistance was used to help design and implement this  project.
 
 ## Scope of AI Assistance
 

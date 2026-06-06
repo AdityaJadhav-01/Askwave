@@ -212,7 +212,11 @@ function canAccessSession(session, password) {
 
 function requirePresenter(session, req) {
   const key = req.headers["x-presenter-key"];
-  return typeof key === "string" && crypto.timingSafeEqual(Buffer.from(key), Buffer.from(session.presenterKey));
+  if (typeof key !== "string") return false;
+  const keyBuf = Buffer.from(key);
+  const presenterBuf = Buffer.from(session.presenterKey);
+  if (keyBuf.length !== presenterBuf.length) return false;
+  return crypto.timingSafeEqual(keyBuf, presenterBuf);
 }
 
 function clientAddress(req) {
@@ -328,7 +332,7 @@ async function handleApi(req, res, url) {
       createdAt: nowIso(),
       eventEndedAt: null,
       password: hashSecret(body.password),
-      presenterKey: crypto.randomBytes(24).toString("base64url"),
+      presenterKey: normalizeText(body.presenterKey, 120) || crypto.randomBytes(24).toString("base64url"),
       settings: {
         allowAnonymous: body.allowAnonymous !== false,
         requireApproval: Boolean(body.requireApproval),

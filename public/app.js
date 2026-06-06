@@ -48,6 +48,9 @@ const clientToken = readStorage(globalThis.localStorage, "askwave_client") || cr
 writeStorage(globalThis.localStorage, "askwave_client", clientToken);
 
 function route() {
+  // Refresh path and query params on each navigation
+  state.path = location.pathname;
+  state.params = new URLSearchParams(location.search);
   const [view, code] = state.path.split("/").filter(Boolean);
   if (view === "join" && code) return renderAudience(code.toUpperCase());
   if (view === "presenter" && code) return renderPresenter(code.toUpperCase());
@@ -93,7 +96,10 @@ function renderHome() {
             <span>Session code</span>
             <input class="input" name="code" placeholder="ABC123" autocomplete="off" required />
           </label>
-          <button class="button" type="submit">Join audience</button>
+          <div class="split">
+            <button class="button" type="submit">Join audience</button>
+            <button class="button secondary" type="button" data-action="join-presenter">As presenter</button>
+          </div>
         </form>
       </aside>
     </div>
@@ -112,8 +118,18 @@ function renderHome() {
             <input class="input" name="title" value="All Hands Q&A" required />
           </label>
           <label class="field">
-            <span>Optional password</span>
+            <span>Optional password (audience)</span>
             <input class="input" name="password" type="password" placeholder="Leave empty for open access" />
+          </label>
+        </div>
+        <div class="split">
+          <label class="field">
+            <span>Presenter key</span>
+            <input class="input" name="presenterKey" placeholder="Choose a key to moderate/re-enter this session" required />
+          </label>
+          <label class="field">
+            <span>Slow mode seconds</span>
+            <input class="input" name="slowModeSeconds" type="number" min="0" max="120" value="8" />
           </label>
         </div>
         <div class="split">
@@ -126,11 +142,7 @@ function renderHome() {
             <input class="input" name="accentColor" type="color" value="#116A7B" />
           </label>
         </div>
-        <div class="split">
-          <label class="field">
-            <span>Slow mode seconds</span>
-            <input class="input" name="slowModeSeconds" type="number" min="0" max="120" value="8" />
-          </label>
+        <div class="split" style="grid-template-columns: 1fr;">
           <label class="field">
             <span>Blocked words</span>
             <input class="input" name="blockWords" placeholder="spam, abuse, banned term" />
@@ -181,7 +193,7 @@ async function renderAudience(code) {
           <div class="split">
             <label class="field">
               <span>Category</span>
-              <select class="select" name="category">${s.settings.categories.map((c) => `<option>${escapeHtml(c)}</option>`).join("")}</select>
+              <select class="select" name="category">${(s.settings.categories || []).map((c) => `<option>${escapeHtml(c)}</option>`).join("")}</select>
             </label>
             <label class="field">
               <span>Name</span>
@@ -199,6 +211,7 @@ async function renderAudience(code) {
     </div>
   `, {
     actions: `
+      <a class="button ghost small" href="/presenter/${s.code}">Presenter</a>
       <a class="button ghost small" href="/projector/${s.code}">Projector</a>
       <a class="button ghost small" href="/">New session</a>
     `
@@ -208,6 +221,19 @@ async function renderAudience(code) {
 async function renderPresenter(code) {
   state.presenterKey = state.params.get("key") || readStorage(globalThis.localStorage, `askwave_presenter_${code}`) || "";
   if (state.presenterKey) writeStorage(globalThis.localStorage, `askwave_presenter_${code}`, state.presenterKey);
+  // If no presenter key, prompt for it before loading session
+  if (!state.presenterKey) {
+    app.innerHTML = shell(`
+      <section class="panel modal">
+        <h1 class="section-title">Presenter access</h1>
+        <form class="form-grid" data-action="presenter-key">
+          <label class="field"><span>Presenter key</span><input class="input" name="key" required /></label>
+          <button class="button" type="submit">Open dashboard</button>
+        </form>
+      </section>
+    `);
+    return;
+  }
   if (state.fromEvent && state.session?.code === code) {
     state.fromEvent = false;
   } else {
@@ -227,13 +253,13 @@ async function renderPresenter(code) {
   }
   connectEvents(code, { key: state.presenterKey });
   const s = state.session;
-  const a = s.analytics;
+  const a = s.analytics || {};
   app.innerHTML = shell(`
     <section class="stats-grid">
-      ${stat("Questions", a.totalQuestions)}
-      ${stat("Pending", a.pendingQuestions)}
-      ${stat("Response", `${a.responseRate}%`)}
-      ${stat("Q/min", a.questionsPerMinute)}
+      ${stat("Questions", a.totalQuestions ?? 0)}
+      ${stat("Pending", a.pendingQuestions ?? 0)}
+      ${stat("Response", `${a.responseRate ?? 0}%`)}
+      ${stat("Q/min", a.questionsPerMinute ?? 0)}
     </section>
     <div class="dashboard-grid">
       <section>
@@ -264,7 +290,7 @@ async function renderPresenter(code) {
         <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
         <h2 class="section-title">Top categories</h2>
         <div class="question-list">
-          ${a.topCategories.map((item) => `<div class="row"><span class="pill">${escapeHtml(item.category)}</span><strong>${item.count}</strong></div>`).join("") || `<div class="muted">No questions yet.</div>`}
+          ${(a.topCategories && a.topCategories.length ? a.topCategories.map((item) => `<div class="row"><span class="pill">${escapeHtml(item.category)}</span><strong>${item.count}</strong></div>`).join("") : `<div class="muted">No questions yet.</div>`)}
         </div>
       </aside>
     </div>
@@ -328,10 +354,25 @@ function questionCard(q, role) {
           <span>${escapeHtml(q.authorName || "Anonymous")}</span>
           <span>${timeAgo(q.createdAt)}</span>
         </div>
-        ${q.answerText ? `<div class="answer"><strong>Answer:</strong> ${escapeHtml(q.answerText)}</div>` : ""}
+        ${answerBlock(q, role)}
         ${role === "audience" ? reactions(q) : presenterActions(q)}
       </div>
     </article>
+  `;
+}
+
+function answerBlock(q, role) {
+  if (!q.answerText) return "";
+  if (role === "presenter") {
+    return `<div class="answer"><strong>Answer:</strong> ${escapeHtml(q.answerText)}</div>`;
+  }
+  const panelId = `answer-${q.id}`;
+  return `
+    <div class="answer-preview">
+      <span class="pill ok">Answer available</span>
+      <button class="button ghost small" type="button" data-action="toggle-answer" aria-expanded="false" aria-controls="${panelId}">View answer</button>
+    </div>
+    <div class="answer is-hidden" id="${panelId}" hidden><strong>Answer:</strong> ${escapeHtml(q.answerText)}</div>
   `;
 }
 
@@ -358,7 +399,7 @@ function presenterActions(q) {
 
 function projectorCard(q) {
   return `
-    <article class="projector-card">
+    <article class="projector-card" data-question-id="${q.id}">
       <div>
         <div class="vote-count">${q.votes}</div>
         <div class="vote-label">votes</div>
@@ -485,6 +526,7 @@ document.addEventListener("submit", async (event) => {
               <a class="button secondary" href="${result.projectorUrl}">Projector</a>
             </div>
           </div>
+        
         </section>
       `);
     }
@@ -556,6 +598,17 @@ document.addEventListener("click", async (event) => {
     });
   }
 
+  if (target.dataset.action === "toggle-answer") {
+    const panelId = target.getAttribute("aria-controls");
+    const panel = panelId ? document.getElementById(panelId) : null;
+    if (!panel) return;
+    const expanded = target.getAttribute("aria-expanded") === "true";
+    target.setAttribute("aria-expanded", String(!expanded));
+    target.textContent = expanded ? "View answer" : "Hide answer";
+    panel.hidden = expanded;
+    panel.classList.toggle("is-hidden", expanded);
+  }
+
   if (target.dataset.action === "moderate" && qid) {
     await api(`/api/session/${state.session.code}/questions/${qid}`, {
       method: "PATCH",
@@ -567,7 +620,8 @@ document.addEventListener("click", async (event) => {
   if (target.dataset.action === "quick-answer" && qid) {
     const answerText = prompt("Answer shown to the audience");
     if (answerText !== null) {
-      await api(`/api/session/${state.session.code}/questions/${qid}`, {
+      const keyParam = state.presenterKey ? `?key=${encodeURIComponent(state.presenterKey)}` : "";
+      await api(`/api/session/${state.session.code}/questions/${qid}${keyParam}`, {
         method: "PATCH",
         presenter: true,
         body: { action: "answer", answerText }
@@ -577,7 +631,40 @@ document.addEventListener("click", async (event) => {
 
   if (target.dataset.action === "end-session") {
     await api(`/api/session/${state.session.code}/end`, { method: "POST", presenter: true });
-    toast("Session marked as ended. Data is retained for 30 days.");
+    toast("Session marked as ended.");
+  }
+
+  if (target.dataset.action === "join-presenter") {
+    const form = target.closest("form");
+    if (form) {
+      const code = String(form.code.value || "").trim().toUpperCase();
+      if (code) {
+        // Use stored presenter key if available to ensure key in URL
+        const storedKey = readStorage(globalThis.localStorage, `askwave_presenter_${code}`);
+        const url = storedKey ? `/presenter/${code}?key=${encodeURIComponent(storedKey)}` : `/presenter/${code}`;
+        location.href = url;
+      } else {
+        form.code.reportValidity();
+      }
+    }
+  }
+
+  if (target.dataset.action === "copy-created-presenter-link") {
+    const link = target.dataset.link;
+    navigator.clipboard.writeText(link).then(() => {
+      toast("Presenter recovery link copied to clipboard!");
+    }).catch(() => {
+      toast("Failed to copy. Please select and copy manually.", true);
+    });
+  }
+
+  if (target.dataset.action === "copy-presenter-link") {
+    const link = location.origin + "/presenter/" + state.session.code + "?key=" + encodeURIComponent(state.presenterKey);
+    navigator.clipboard.writeText(link).then(() => {
+      toast("Presenter recovery link copied to clipboard!");
+    }).catch(() => {
+      toast("Failed to copy. Please copy manually.", true);
+    });
   }
 });
 
@@ -615,9 +702,10 @@ function escapeAttr(value) {
 
 function renderAppError(error) {
   console.error(error);
+  const message = typeof error === 'object' && error !== null && error.message ? error.message : 'Could not open AskWave';
   app.innerHTML = shell(`
     <section class="panel modal">
-      <h1 class="section-title">Could not open AskWave</h1>
+      <h1 class="section-title">${escapeHtml(message)}</h1>
       <p class="muted">Refresh the page. If you are opening this on a phone, use your computer's network IP address instead of localhost.</p>
       <a class="button" href="/">Go home</a>
     </section>

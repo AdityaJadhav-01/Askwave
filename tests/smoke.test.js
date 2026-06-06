@@ -154,3 +154,33 @@ test("mobile LAN browsers without crypto.randomUUID still render the app", async
 
   assert.match(appElement.innerHTML, /Create Q&A session/);
 });
+
+test("API supports creating a session with a custom presenter key", async () => {
+  const server = await createServer();
+  const port = await listen(server);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const created = await json(`${base}/api/sessions`, {
+      method: "POST",
+      body: { title: "Test Event", requireApproval: false, slowModeSeconds: 0, presenterKey: "my-custom-key-123" }
+    });
+    assert.equal(created.response.status, 201);
+    assert.equal(created.payload.presenterKey, "my-custom-key-123");
+    
+    // Check that we can access the session analytics using this custom key
+    const analytics = await json(`${base}/api/session/${created.payload.session.code}/analytics`, {
+      headers: { "x-presenter-key": "my-custom-key-123" }
+    });
+    assert.equal(analytics.response.status, 200);
+    assert.equal(analytics.payload.totalQuestions, 0);
+
+    // Check that incorrect key is rejected with 403
+    const badAnalytics = await json(`${base}/api/session/${created.payload.session.code}/analytics`, {
+      headers: { "x-presenter-key": "wrong-key" }
+    });
+    assert.equal(badAnalytics.response.status, 403);
+  } finally {
+    server.close();
+  }
+});
