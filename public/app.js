@@ -160,6 +160,11 @@ function renderHome() {
 
 async function renderAudience(code) {
   const password = state.password;
+  if (state.session?.eventEndedAt && state.session?.code === code) {
+    // Session has ended for this code, redirect audience to home
+    location.href = '/';
+    return;
+  }
   if (state.fromEvent && state.session?.code === code) {
     state.fromEvent = false;
   } else {
@@ -468,7 +473,12 @@ function connectEvents(code, auth = {}) {
     Promise.resolve(route()).catch(renderAppError);
     setTimeout(() => document.querySelectorAll(".vote-count.bump").forEach((el) => el.classList.remove("bump")), 240);
   });
-  state.eventSource.onerror = () => {};
+  state.eventSource.onerror = () => {
+    // If the session has been marked as ended, redirect audience to home
+    if (state.session?.eventEndedAt) {
+      location.href = '/';
+    }
+  };
 }
 
 function closeEvents() {

@@ -68,17 +68,18 @@ function safePresenterSession(session) {
 }
 
 function safeAudienceSession(session) {
-  return {
-    id: session.id,
-    code: session.code,
-    title: session.title,
-    description: session.description,
-    createdAt: session.createdAt,
-    hasPassword: Boolean(session.password),
-    settings: publicSettings(session.settings),
-    questions: sortedQuestions(session.questions, false),
-    analytics: publicAnalytics(session)
-  };
+    return {
+      id: session.id,
+      code: session.code,
+      title: session.title,
+      description: session.description,
+      createdAt: session.createdAt,
+      hasPassword: Boolean(session.password),
+      settings: publicSettings(session.settings),
+      questions: sortedQuestions(session.questions, false),
+      analytics: publicAnalytics(session),
+      eventEndedAt: session.eventEndedAt
+    };
 }
 
 function publicSettings(settings) {
@@ -367,8 +368,8 @@ async function handleApi(req, res, url) {
   if (method === "GET" && parts.length === 3) {
     const presenter = url.searchParams.get("key") && url.searchParams.get("key") === session.presenterKey;
     const password = url.searchParams.get("password");
-    if (!presenter && !canAccessSession(session, password)) {
-      return sendJson(res, 401, { error: "Password required" });
+    if (session.eventEndedAt && !presenter) {
+      return sendJson(res, 403, { error: "Session ended" });
     }
     return sendJson(res, 200, presenter ? safePresenterSession(session) : safeAudienceSession(session));
   }
@@ -376,6 +377,9 @@ async function handleApi(req, res, url) {
   if (method === "GET" && parts[3] === "events") {
     const presenter = url.searchParams.get("key") === session.presenterKey;
     const password = url.searchParams.get("password");
+    if (session.eventEndedAt && !presenter) {
+      return sendJson(res, 403, { error: "Session ended" });
+    }
     if (!presenter && !canAccessSession(session, password)) {
       return sendJson(res, 401, { error: "Password required" });
     }
@@ -384,6 +388,9 @@ async function handleApi(req, res, url) {
 
   if (method === "POST" && parts[3] === "join") {
     const body = await readBody(req);
+    if (session.eventEndedAt) {
+      return sendJson(res, 403, { error: "Session ended" });
+    }
     if (!canAccessSession(session, body.password)) {
       return sendJson(res, 401, { error: "Incorrect session password" });
     }
@@ -391,6 +398,9 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "POST" && parts[3] === "questions" && parts.length === 4) {
+    if (session.eventEndedAt) {
+      return sendJson(res, 403, { error: "Session ended" });
+    }
     const body = await readBody(req);
     if (!canAccessSession(session, body.password)) {
       return sendJson(res, 401, { error: "Incorrect session password" });
@@ -434,6 +444,9 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "POST" && parts[3] === "questions" && parts[5] === "vote") {
+    if (session.eventEndedAt) {
+      return sendJson(res, 403, { error: "Session ended" });
+    }
     const body = await readBody(req);
     const question = session.questions.find((q) => q.id === parts[4]);
     if (!question) return sendJson(res, 404, { error: "Question not found" });
@@ -452,6 +465,9 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "POST" && parts[3] === "questions" && parts[5] === "react") {
+    if (session.eventEndedAt) {
+      return sendJson(res, 403, { error: "Session ended" });
+    }
     const body = await readBody(req);
     const reaction = ["applause", "laugh", "surprise"].includes(body.reaction) ? body.reaction : null;
     const question = session.questions.find((q) => q.id === parts[4]);
@@ -494,11 +510,29 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, safePresenterSession(session));
   }
 
-  if (method === "POST" && parts[3] === "end") {
-    if (!requirePresenter(session, req)) return sendJson(res, 403, { error: "Presenter key required" });
+  if ((method === "POST" || method === "GET") && parts[3] === "end") {
+    // Duplicate end block removed
+    const presenterKeyHeader = req.headers["x-presenter-key"];
+    const presenterKeyQuery = url.searchParams.get("key");
+    const isPresenter = presenterKeyHeader === session.presenterKey || presenterKeyQuery === session.presenterKey;
+    if (!isPresenter) return sendJson(res, 403, { error: "Presenter key required" });
     session.eventEndedAt = nowIso();
     schedulePersist();
+    // Notify all clients about session end
     broadcast(session);
+    // Close audience SSE connections after ending session
+    const clientsSet = sseClients.get(session.code);
+    if (clientsSet) {
+        // Close and remove only audience clients
+        for (const client of Array.from(clientsSet)) {
+            if (!client.presenter) {
+                try { client.res.end(); } catch {}
+                clientsSet.delete(client);
+            }
+        }
+        // If no presenter clients remain, clean up the set
+        if (clientsSet.size === 0) sseClients.delete(session.code);
+    }
     return sendJson(res, 200, { eventEndedAt: session.eventEndedAt });
   }
 
